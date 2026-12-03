@@ -282,10 +282,10 @@ if [ "$ROLE" = joiner ] && [ -n "${SPLIT_JOIN_TOKEN:-}" ]; then
   while true; do
     if ! kill -0 "$SERVE" 2>/dev/null; then
       [ "$SEEN" = 1 ] && break
-      [ $(( $(date +%s) - T_JOIN )) -gt 3600 ] && { echo "no coordinator within an hour" >&2; exit 1; }
+      [ $(( $(date +%s) - T_JOIN )) -gt ${SPLIT_PEER_WAIT_S:-3600} ] && { echo "no coordinator within an hour" >&2; exit 1; }
       echo "join ended before the mesh formed; retrying in 20s"; sleep 20; join; continue
     fi
-    if [ "$SEEN" = 0 ] && [ $(( $(date +%s) - T_JOIN )) -gt 3600 ]; then echo "no peer within an hour" >&2; exit 1; fi
+    if [ "$SEEN" = 0 ] && [ $(( $(date +%s) - T_JOIN )) -gt ${SPLIT_PEER_WAIT_S:-3600} ]; then echo "no peer within an hour" >&2; exit 1; fi
     # A join that has found no peer in two minutes may be serving alone; start it again.
     if [ "$SEEN" = 0 ] && [ $(( $(date +%s) - T_START )) -gt 120 ]; then
       echo "no peer yet; restarting the join"; kill "$SERVE" 2>/dev/null; wait "$SERVE" 2>/dev/null; sleep 20; join; continue
@@ -357,7 +357,7 @@ fi
 MODEL_ID=""
 # Joiners copy the package from this node first; a first copy of a ~190 GB package to
 # several joiners at once takes over an hour, so wait up to three hours for the stages.
-for i in $(seq 1 1080); do
+for i in $(seq 1 $(( ${SPLIT_PEER_WAIT_S:-10800} / 10 ))); do
   MODEL_ID=$(curl -sf -m 5 "http://127.0.0.1:$CONSOLE/api/status" 2>/dev/null | STAGES="$SPLIT_STAGES" python3 -c '
 import json, os, sys
 d = json.load(sys.stdin); st = (d.get("runtime") or {}).get("stages") or []

@@ -16,12 +16,13 @@ n=0
 for arm in "${ARMS[@]}"; do
   n=$((n + 1))
   [ -n "${arm// /}" ] || continue
-  echo "MULTI_ARM $n/${#ARMS[@]} begin: $arm"
+  name=$(printf '%s\n' $arm | sed -n 's/^SPLIT_ARM_NAME=//p')
+  echo "MULTI_ARM $n/${#ARMS[@]} begin: ${name:-arm $n}"
   mkdir -p "$ART_ROOT/arm-$n"
   ( cd "$ROOT" && env JIANYANG_ARTIFACT_DIR="$ART_ROOT/arm-$n" JIANYANG_RESULT_PATH=/dev/null $arm \
       bash mesh-llm/bench/glm-wan/split_run.sh )
   rc=$?
-  echo "MULTI_ARM $n/${#ARMS[@]} end rc=$rc: $arm"
+  echo "MULTI_ARM $n/${#ARMS[@]} end rc=$rc: ${name:-arm $n}"
   # A joiner that never found a coordinator for this arm should still try the next one.
   sleep 20
 done

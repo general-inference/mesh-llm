@@ -118,6 +118,35 @@ if [ -z "${SPLIT_GGUF:-}" ] && [ "${SPLIT_REV:-}" = 1341078ef859d8ddf5cad491c619
   echo "GLM package not staged here; running glm/stage.sh"
   bash "$HERE/glm/stage.sh" || { echo "GLM staging failed" >&2; exit 1; }
 fi
+# SPLIT_GGUF_REPO / _REV / _SHARDS ("path sha256,path sha256,..."): a multi-file upstream GGUF that
+# every member downloads into a pinned HF snapshot and checks shard by shard. SPLIT_GGUF is then
+# the first shard, relative to $HOME, and llama.cpp loads the rest beside it.
+if [ -n "${SPLIT_GGUF_SHARDS:-}" ]; then
+  GHUB="$HF_HOME/hub/models--${SPLIT_GGUF_REPO//\//--}"
+  GSNAP="$GHUB/snapshots/${SPLIT_GGUF_REV:?}"
+  mkdir -p "$GHUB/blobs" "$GHUB/refs"
+  if [ ! -f "$GSNAP/.verified" ]; then
+    T0=$(date +%s)
+    while read -r gpath gsha; do
+      [ -n "$gpath" ] || continue
+      (
+        blob="$GHUB/blobs/$gsha"; link="$GSNAP/$gpath"; mkdir -p "$(dirname "$link")"
+        for _ in 1 2 3; do
+          [ -f "$blob" ] && [ "$(sha256sum "$blob" | cut -d' ' -f1)" = "$gsha" ] && break
+          rm -f "$blob"; curl -fsSL --retry 10 -o "$blob" "https://huggingface.co/$SPLIT_GGUF_REPO/resolve/$SPLIT_GGUF_REV/$gpath"
+        done
+        [ "$(sha256sum "$blob" | cut -d' ' -f1)" = "$gsha" ] || { echo "shard $gpath failed verification" >&2; exit 1; }
+        ln -sf "$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], os.path.dirname(sys.argv[2])))' "$blob" "$link")" "$link"
+        echo "shard verified: $gpath"
+      ) &
+    done <<< "$(echo "$SPLIT_GGUF_SHARDS" | tr ',' '\n')"
+    wait
+    ok=1; for s in $(echo "$SPLIT_GGUF_SHARDS" | tr ',' '\n' | awk '{print $1}'); do [ -e "$GSNAP/$s" ] || ok=0; done
+    [ "$ok" = 1 ] || { echo "GGUF shards incomplete" >&2; exit 1; }
+    printf '%s' "$SPLIT_GGUF_REV" > "$GHUB/refs/main"; touch "$GSNAP/.verified"
+    echo "GGUF shards staged and verified in $(( $(date +%s) - T0 ))s"
+  fi
+fi
 if [ -n "${SPLIT_GGUF:-}" ]; then
   # A whole GGUF each member already holds: check it, and skip package staging.
   MODEL_FILE="$HOME/$SPLIT_GGUF"

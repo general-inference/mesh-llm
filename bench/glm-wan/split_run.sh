@@ -158,14 +158,26 @@ if [ "$ROLE" = coordinator ] && [ -z "${SPLIT_GGUF:-}" ]; then
 fi
 
 if [ "${SPLIT_ARM:?}" = dflash ]; then
-  DRAFT="$HOME/.cache/dflash-bench-models/${SPLIT_DRAFT_URL##*/}"
-  mkdir -p "$(dirname "$DRAFT")"
+  # main needs an explicit draft for a remote final stage to sit in a pinned Hugging Face
+  # snapshot, so every member installs it as HF_HOME/hub/models--org--repo/snapshots/rev/file.
+  DRAFT_REPO=$(printf '%s' "$SPLIT_DRAFT_URL" | sed -E 's#https://huggingface.co/([^/]+)/([^/]+)/resolve/.*#\1--\2#')
+  DRAFT_REV=$(printf '%s' "$SPLIT_DRAFT_URL" | sed -E 's#.*/resolve/([^/]+)/.*#\1#')
+  DRAFT_HUB="$HF_HOME/hub/models--$DRAFT_REPO"
+  DRAFT="$DRAFT_HUB/snapshots/$DRAFT_REV/${SPLIT_DRAFT_URL##*/}"
+  mkdir -p "$(dirname "$DRAFT")" "$DRAFT_HUB/blobs" "$DRAFT_HUB/refs"
+  OLD_DRAFT="$HOME/.cache/dflash-bench-models/${SPLIT_DRAFT_URL##*/}"
+  if [ ! -e "$DRAFT" ] && [ -f "$OLD_DRAFT" ]; then
+    cp "$OLD_DRAFT" "$DRAFT_HUB/blobs/$SPLIT_DRAFT_SHA256" && ln -sf "../../blobs/$SPLIT_DRAFT_SHA256" "$DRAFT"
+  fi
   draft_ok() { [ "$( (sha256sum "$DRAFT" 2>/dev/null || shasum -a 256 "$DRAFT") | cut -d' ' -f1)" = "${SPLIT_DRAFT_SHA256:?}" ]; }
   for _ in 1 2 3; do
     draft_ok && break
-    rm -f "$DRAFT"; curl -fsSL --retry 10 -o "$DRAFT" "${SPLIT_DRAFT_URL:?}" || true
+    rm -f "$DRAFT" "$DRAFT_HUB/blobs/$SPLIT_DRAFT_SHA256"
+    curl -fsSL --retry 10 -o "$DRAFT_HUB/blobs/$SPLIT_DRAFT_SHA256" "${SPLIT_DRAFT_URL:?}" \
+      && ln -sf "../../blobs/$SPLIT_DRAFT_SHA256" "$DRAFT" || true
   done
   draft_ok || { echo "draft $DRAFT failed verification" >&2; exit 1; }
+  printf '%s' "$DRAFT_REV" > "$DRAFT_HUB/refs/main"
   echo "draft verified: $DRAFT"
   DFLASH_TOML="$ART/split-dflash.toml"
   printf '[defaults.speculative]\nstrategy = "dflash"\ndraft_model_path = "%s"\n' "$DRAFT" > "$DFLASH_TOML"
@@ -379,6 +391,10 @@ import json, sys
 st = (json.load(sys.stdin).get("runtime") or {}).get("stages") or []
 print(" ".join("%s-%s" % (s.get("layer_start"), s.get("layer_end")) for s in sorted(st, key=lambda s: s["stage_index"])))' 2>/dev/null || true)
 echo "split serving $MODEL_ID across $SPLIT_STAGES stages: layers $SPANS"
+if [ "$SPLIT_ARM" != off ] && grep -qE 'serving without speculation|DFlash unavailable' "$LOG"; then
+  grep -E 'serving without speculation|DFlash unavailable' "$LOG" | tail -2 | cut -c1-600 >&2
+  echo "speculation is off for the $SPLIT_ARM arm; refusing to measure" >&2; exit 1
+fi
 nvidia-smi --query-gpu=clocks.sm,temperature.gpu,power.draw,pstate --format=csv,noheader | sed "s/^/gpu: $SPLIT_ARM /" || true
 
 # The path iroh picked to every peer (direct or relay, with RTT), so a WAN result says

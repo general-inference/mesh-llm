@@ -118,7 +118,7 @@ if [ -z "${SPLIT_GGUF:-}" ] && [ "${SPLIT_REV:-}" = 1341078ef859d8ddf5cad491c619
   echo "GLM package not staged here; running glm/stage.sh"
   bash "$HERE/glm/stage.sh" || { echo "GLM staging failed" >&2; exit 1; }
 fi
-# SPLIT_GGUF_REPO / _REV / _SHARDS ("path sha256,path sha256,..."): a multi-file upstream GGUF that
+# SPLIT_GGUF_REPO / _REV / _SHARDS ("path@sha256,path@sha256,..."): a multi-file upstream GGUF that
 # every member downloads into a pinned HF snapshot and checks shard by shard. SPLIT_GGUF is then
 # the first shard, relative to $HOME, and llama.cpp loads the rest beside it.
 if [ -n "${SPLIT_GGUF_SHARDS:-}" ]; then
@@ -127,7 +127,7 @@ if [ -n "${SPLIT_GGUF_SHARDS:-}" ]; then
   mkdir -p "$GHUB/blobs" "$GHUB/refs"
   if [ ! -f "$GSNAP/.verified" ]; then
     T0=$(date +%s)
-    while read -r gpath gsha; do
+    while IFS=@ read -r gpath gsha; do
       [ -n "$gpath" ] || continue
       (
         blob="$GHUB/blobs/$gsha"; link="$GSNAP/$gpath"; mkdir -p "$(dirname "$link")"
@@ -141,7 +141,7 @@ if [ -n "${SPLIT_GGUF_SHARDS:-}" ]; then
       ) &
     done <<< "$(echo "$SPLIT_GGUF_SHARDS" | tr ',' '\n')"
     wait
-    ok=1; for s in $(echo "$SPLIT_GGUF_SHARDS" | tr ',' '\n' | awk '{print $1}'); do [ -e "$GSNAP/$s" ] || ok=0; done
+    ok=1; for s in $(echo "$SPLIT_GGUF_SHARDS" | tr ',' '\n' | cut -d@ -f1); do [ -e "$GSNAP/$s" ] || ok=0; done
     [ "$ok" = 1 ] || { echo "GGUF shards incomplete" >&2; exit 1; }
     printf '%s' "$SPLIT_GGUF_REV" > "$GHUB/refs/main"; touch "$GSNAP/.verified"
     echo "GGUF shards staged and verified in $(( $(date +%s) - T0 ))s"

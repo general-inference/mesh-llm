@@ -112,6 +112,12 @@ PY
   touch "$LOCAL/.verified"
 }
 
+# GLM-5.3-Flash's package (manifest 1341078e) is not on Hugging Face as served; a node
+# without a verified copy rebuilds it from the published layers.
+if [ -z "${SPLIT_GGUF:-}" ] && [ "${SPLIT_REV:-}" = 1341078ef859d8ddf5cad491c619c463491fac82 ] && [ ! -f "$LOCAL/.verified" ]; then
+  echo "GLM package not staged here; running glm/stage.sh"
+  bash "$HERE/glm/stage.sh" || { echo "GLM staging failed" >&2; exit 1; }
+fi
 if [ -n "${SPLIT_GGUF:-}" ]; then
   # A whole GGUF each member already holds: check it, and skip package staging.
   MODEL_FILE="$HOME/$SPLIT_GGUF"

@@ -215,6 +215,38 @@ print(json.dumps({"version": 1, "model": os.environ["MODEL_REF"], "manifest_sha2
 fi
 # main removed --allow-uncertified-split; SPLIT_ALLOW_UNCERTIFIED is ignored.
 LOG="$ART/$ROLE.log"
+# SPLIT_NSYS=1 runs this stage under Nsight Systems and captures a 120 s window of decode.
+NSYS=""; NSYS_BIN=$(command -v nsys || ls /usr/local/cuda/bin/nsys 2>/dev/null || true)
+if [ "${SPLIT_NSYS:-0}" = 1 ] && [ -n "$NSYS_BIN" ]; then
+  NSYS_SESSION="glm-$ROLE-$$"
+  NSYS="$NSYS_BIN launch --session-new=$NSYS_SESSION --trace=cuda,nvtx,osrt --cuda-graph-trace=node"
+  echo "profiling this stage with $NSYS_BIN"
+fi
+nsys_window() {  # nsys_window <delay_s> <duration_s>
+  [ -n "$NSYS" ] || return 0
+  ( sleep "$1"
+    "$NSYS_BIN" start --session="$NSYS_SESSION" --output="$ART/nsys-$ROLE" --force-overwrite=true && echo "nsys capture started"
+    sleep "$2"
+    "$NSYS_BIN" stop --session="$NSYS_SESSION" && echo "nsys capture stopped"
+    "$NSYS_BIN" stats --force-export=true --report cuda_gpu_kern_sum --report cuda_api_sum --report cuda_kern_exec_sum \
+      --format csv --output "$ART/nsys-$ROLE" "$ART/nsys-$ROLE.nsys-rep" >/dev/null 2>&1 && echo "nsys stats written"
+    python3 - "$ART" "$ROLE" "$2" <<'PY' || true
+import csv, glob, json, sys
+art, role, dur = sys.argv[1], sys.argv[2], float(sys.argv[3])
+out = {"role": role, "window_s": dur}
+for path in glob.glob(f"{art}/nsys-{role}_cuda_gpu_kern_sum*.csv"):
+    rows = list(csv.DictReader(open(path)))
+    total = sum(float(r.get("Total Time (ns)", 0)) for r in rows)
+    out["kernel_busy_fraction"] = total / (dur * 1e9)
+    out["kernel_instances"] = sum(int(r.get("Instances", 0)) for r in rows)
+    out["top_kernels"] = [(r["Name"][:80], round(float(r["Time (%)"]), 1), int(r["Instances"])) for r in rows[:12]]
+for path in glob.glob(f"{art}/nsys-{role}_cuda_api_sum*.csv"):
+    rows = list(csv.DictReader(open(path)))
+    out["top_api"] = [(r["Name"], round(float(r["Time (%)"]), 1), int(r["Num Calls"])) for r in rows[:8]]
+print("NSYS_SUMMARY " + json.dumps(out))
+PY
+  ) &
+}
 # A fixed iroh identity, so the submitter can build this node's invite in advance and a
 # member at another site can join without reading it from this node's console.
 if [ -n "${SPLIT_NODE_KEY:-}" ]; then
@@ -233,7 +265,11 @@ if [ "$ROLE" = joiner ] && [ -n "${SPLIT_JOIN_TOKEN:-}" ]; then
   # be submitted with a previous run's invite and start before the coordinator is up. Retry
   # the join until it has a peer, for up to an hour.
   join() {
-    "$BIN" --log-format json --parallel "${SPLIT_LANES:-1}" $VRAM_FLAGS $ARM_FLAGS serve --model "$MODEL" $SPLIT_FLAGS \
+    if [ -n "$NSYS" ]; then
+      NSYS_SESSION="glm-$ROLE-$$-$(date +%s)"
+      NSYS="$NSYS_BIN launch --session-new=$NSYS_SESSION --trace=cuda,nvtx,osrt --cuda-graph-trace=node"
+    fi
+    $NSYS "$BIN" --log-format json --parallel "${SPLIT_LANES:-1}" $VRAM_FLAGS $ARM_FLAGS serve --model "$MODEL" $SPLIT_FLAGS \
       --join "$SPLIT_JOIN_TOKEN" --ctx-size "${SPLIT_CTX:-8192}" --port "$API" --console "$CONSOLE" --bind-port 7843 \
       >>"$LOG" 2>&1 &
     SERVE=$!; T_START=$(date +%s)
@@ -259,6 +295,7 @@ if [ "$ROLE" = joiner ] && [ -n "${SPLIT_JOIN_TOKEN:-}" ]; then
       | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("peers") or []))' 2>/dev/null || echo 0)
     if [ "$PEERS" -gt 0 ]; then
       [ "$SEEN" = 0 ] && { echo "joined: $PEERS peer(s)"; curl -sf -m 10 "http://127.0.0.1:$CONSOLE/api/diagnostics/network" > "$ART/network-joiner.json" 2>/dev/null || true; }
+      [ "$SEEN" = 0 ] && nsys_window 300 120
       SEEN=1; MISSES=0
     elif [ "$SEEN" = 1 ]; then
       MISSES=$((MISSES + 1)); [ "$MISSES" -ge 12 ] && break
@@ -281,7 +318,7 @@ if [ "$ROLE" = joiner ]; then
   done
   [ -n "$TOKEN" ] || { echo "no invite token from $LEAD after 30m" >&2; exit 1; }
   echo "joining the mesh at $LEAD"
-  "$BIN" --log-format json --parallel "${SPLIT_LANES:-1}" $VRAM_FLAGS $ARM_FLAGS serve --model "$MODEL" $SPLIT_FLAGS \
+  $NSYS "$BIN" --log-format json --parallel "${SPLIT_LANES:-1}" $VRAM_FLAGS $ARM_FLAGS serve --model "$MODEL" $SPLIT_FLAGS \
     --join "$TOKEN" --ctx-size "${SPLIT_CTX:-8192}" --port "$API" --console "$CONSOLE" --bind-port 7843 \
     >"$LOG" 2>&1 &
   SERVE=$!
@@ -300,7 +337,7 @@ if [ "$ROLE" = joiner ]; then
   exit 0
 fi
 
-"$BIN" --log-format json --parallel "${SPLIT_LANES:-1}" $VRAM_FLAGS $ARM_FLAGS serve --model "$MODEL" $SPLIT_FLAGS --listen-all \
+$NSYS "$BIN" --log-format json --parallel "${SPLIT_LANES:-1}" $VRAM_FLAGS $ARM_FLAGS serve --model "$MODEL" $SPLIT_FLAGS --listen-all \
   --ctx-size "${SPLIT_CTX:-8192}" --port "$API" --console "$CONSOLE" --bind-port 7842 >"$LOG" 2>&1 &
 SERVE=$!
 # Only kill what was started: `kill 0` would signal this whole process group, the
@@ -372,6 +409,7 @@ if [ "${SPLIT_PREFIX:-0}" = 1 ]; then
     PROMPTS="$HERE/agent-transcripts.jsonl" python3 "$HERE/prefix.py" \
     || echo "PREFIX_BENCH {\"error\": \"measurement failed\"}"
 fi
+nsys_window 60 120
 for WORKLOAD in $(echo "${SPLIT_WORKLOADS:-chat}" | tr , ' '); do
   [ "${SPLIT_PREFIX:-0}" = 1 ] && [ -z "${SPLIT_WORKLOADS:-}" ] && break
   case "$WORKLOAD" in

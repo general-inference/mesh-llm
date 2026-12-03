@@ -215,6 +215,14 @@ print(json.dumps({"version": 1, "model": os.environ["MODEL_REF"], "manifest_sha2
 fi
 # main removed --allow-uncertified-split; SPLIT_ALLOW_UNCERTIFIED is ignored.
 LOG="$ART/$ROLE.log"
+# A fixed iroh identity, so the submitter can build this node's invite in advance and a
+# member at another site can join without reading it from this node's console.
+if [ -n "${SPLIT_NODE_KEY:-}" ]; then
+  KEY_DIR="$(mktemp -d)"; chmod 700 "$KEY_DIR"
+  ( umask 077; printf '%s' "$SPLIT_NODE_KEY" > "$KEY_DIR/key" )
+  export MESH_LLM_NODE_KEY_PATH="$KEY_DIR/key"
+  echo "using the submitted node key"
+fi
 
 VRAM_FLAGS=""
 [ -n "${SPLIT_MAX_VRAM:-}" ] && VRAM_FLAGS="--max-vram $SPLIT_MAX_VRAM"

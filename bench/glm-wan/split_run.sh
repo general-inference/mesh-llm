@@ -147,6 +147,17 @@ if [ -n "${SPLIT_GGUF_SHARDS:-}" ]; then
     echo "GGUF shards staged and verified in $(( $(date +%s) - T0 ))s"
   fi
 fi
+# SPLIT_REQUANT=<type>: serve a local variant of the staged GGUF with dense Q8_0 tensors
+# requantized to <type> (requant.sh), built on this node and checked against the peer's hashes.
+if [ -n "${SPLIT_REQUANT:-}" ] && [ -n "${SPLIT_GGUF:-}" ]; then
+  RQ_OUT="$HOME/.cache/glm-requant/out-${SPLIT_GGUF_REV:-local}-$SPLIT_REQUANT"
+  RQ_LOG="$ART/requant.log"
+  bash "$HERE/requant.sh" "$HOME/$SPLIT_GGUF" "$RQ_OUT" "$SPLIT_REQUANT" | tee "$RQ_LOG" || { echo "requant failed" >&2; exit 1; }
+  RQ_FIRST=$(sed -n 's/^REQUANT_FIRST //p' "$RQ_LOG")
+  SPLIT_GGUF="${RQ_FIRST#$HOME/}"
+  SPLIT_GGUF_SHA256=$(sha256sum "$RQ_FIRST" | cut -d' ' -f1)
+  echo "serving requantized variant $SPLIT_GGUF"
+fi
 if [ -n "${SPLIT_GGUF:-}" ]; then
   # A whole GGUF each member already holds: check it, and skip package staging.
   MODEL_FILE="$HOME/$SPLIT_GGUF"

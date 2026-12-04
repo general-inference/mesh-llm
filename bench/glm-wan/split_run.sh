@@ -186,6 +186,22 @@ if [ "$ROLE" = coordinator ] && [ -z "${SPLIT_GGUF:-}" ]; then
   PKG_SERVER=$!
 fi
 
+# Staging leaves the model in the page cache. On GB10's unified memory CUDA can fail to
+# initialise against it, so drop the cached pages of the model files before serving.
+python3 - "$HF_HOME/hub" <<'PY' || true
+import os, sys
+dropped = 0
+for root, _, files in os.walk(sys.argv[1]):
+    if "/blobs" not in root:
+        continue
+    for name in files:
+        try:
+            fd = os.open(os.path.join(root, name), os.O_RDONLY)
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED); os.close(fd); dropped += 1
+        except OSError:
+            pass
+print(f"dropped page cache for {dropped} model files")
+PY
 if [ "${SPLIT_ARM:?}" = dflash ]; then
   # main needs an explicit draft for a remote final stage to sit in a pinned Hugging Face
   # snapshot, so every member installs it as HF_HOME/hub/models--org--repo/snapshots/rev/file.

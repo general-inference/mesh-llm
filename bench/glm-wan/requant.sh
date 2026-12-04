@@ -26,18 +26,35 @@ else
   fi
   QUANT="$SK/.deps/llama.cpp/build-cpu/bin/llama-quantize"
   # One exact override per tensor: dense Q8_0 block tensors to DENSE, everything else its own type.
-  PYTHONPATH="$SK/.deps/llama.cpp/gguf-py" python3 - "$SRC" "$DENSE" > "$OUT/tensor-types.txt" <<'PY'
-import glob, os, re, sys
-from gguf import GGUFReader
+  python3 - "$SRC" "$DENSE" > "$OUT/tensor-types.txt" <<'PY'
+import glob, re, struct, sys
+# Minimal GGUF header reader (no numpy): tensor names and ggml types.
+NAMES = {0:"f32",1:"f16",2:"q4_0",3:"q4_1",6:"q5_0",7:"q5_1",8:"q8_0",10:"q2_k",11:"q3_k",12:"q4_k",13:"q5_k",
+         14:"q6_k",16:"iq2_xxs",17:"iq2_xs",18:"iq3_xxs",19:"iq1_s",20:"iq4_nl",21:"iq3_s",22:"iq2_s",23:"iq4_xs",
+         24:"i8",25:"i16",26:"i32",29:"iq1_m",30:"bf16"}
+SC = {0:"B",1:"b",2:"H",3:"h",4:"I",5:"i",6:"f",7:"?",10:"Q",11:"q",12:"d"}
+def tensors(path):
+    f = open(path, "rb")
+    rd = lambda fmt: struct.unpack("<" + fmt, f.read(struct.calcsize("<" + fmt)))
+    def rs(): (n,) = rd("Q"); return f.read(n)
+    def skip(t):
+        if t in SC: rd(SC[t]); return
+        if t == 8: rs(); return
+        (et,) = rd("I"); (n,) = rd("Q")
+        if et in SC: f.seek(struct.calcsize("<" + SC[et]) * n, 1)
+        else:
+            for _ in range(n): skip(et)
+    assert f.read(4) == b"GGUF"; rd("I"); nt, nkv = rd("QQ")
+    for _ in range(nkv): rs(); (t,) = rd("I"); skip(t)
+    for _ in range(nt):
+        name = rs().decode(); (nd,) = rd("I"); rd("Q" * nd); tt, _ = rd("IQ"); yield name, NAMES[tt]
 src, dense = sys.argv[1], sys.argv[2]
-shards = sorted(glob.glob(re.sub(r"-00001-of-(\d+)\.gguf$", r"-*-of-\1.gguf", src)))
 changed = kept = 0
-for path in shards:
-    for t in GGUFReader(path).tensors:
-        cur = t.tensor_type.name.lower()
-        new = dense if (t.name.startswith("blk.") and "_exps" not in t.name and cur == "q8_0") else cur
+for path in sorted(glob.glob(re.sub(r"-00001-of-(\d+)\.gguf$", r"-*-of-\1.gguf", src))):
+    for name, cur in tensors(path):
+        new = dense if (name.startswith("blk.") and "_exps" not in name and cur == "q8_0") else cur
         changed += new != cur; kept += new == cur
-        print(f"^{re.escape(t.name)}$={new}")
+        print(f"^{re.escape(name)}$={new}")
 print(f"{changed} dense tensors to {dense}, {kept} kept", file=sys.stderr)
 PY
   T0=$(date +%s)

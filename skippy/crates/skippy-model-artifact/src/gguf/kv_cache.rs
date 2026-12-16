@@ -170,27 +170,29 @@ fn cache_bytes_per_token(
     cache_type: GgufKvCacheType,
 ) -> Option<u64> {
     let vector_length = u64::from((vector_length > 0).then_some(vector_length)?);
-    let layers = u64::from((meta.layer_count > 0).then_some(meta.layer_count)?);
+    (meta.layer_count > 0).then_some(())?;
+    // llama.cpp allocates one cache slot per executed layer, so a looped model
+    // is priced over its visits (core blocks once per extra pass), not over the
+    // blocks it stores.
+    let visits = meta.executed_layer_visits();
     // Models with per-layer KV head counts (e.g. inkling's hybrid attention)
     // price each layer by its own head count rather than a single global one.
     // GLM-DSA keeps its absorbed-MLA special case via kv_cache_head_count.
     if meta.architecture != "glm-dsa"
-        && meta.kv_head_counts.len() == layers as usize
+        && meta.kv_head_counts.len() == meta.layer_count as usize
         && meta.kv_head_counts.iter().all(|head_count| *head_count > 0)
     {
-        return meta
-            .kv_head_counts
-            .iter()
-            .try_fold(0u64, |total, head_count| {
-                let elements = u64::from(*head_count).checked_mul(vector_length)?;
-                total.checked_add(cache_type.bytes_for_elements(elements)?)
-            });
+        return visits.iter().try_fold(0u64, |total, layer| {
+            let head_count = *meta.kv_head_counts.get(*layer as usize)?;
+            let elements = u64::from(head_count).checked_mul(vector_length)?;
+            total.checked_add(cache_type.bytes_for_elements(elements)?)
+        });
     }
     let kv_heads = u64::from(meta.kv_cache_head_count()?);
     let elements_per_layer = kv_heads.checked_mul(vector_length)?;
     cache_type
         .bytes_for_elements(elements_per_layer)?
-        .checked_mul(layers)
+        .checked_mul(visits.len() as u64)
 }
 
 /// Why a model cannot load a given quantised KV cache, per the llama.cpp
@@ -374,6 +376,71 @@ mod tests {
             GgufKvCacheQuant::f16().kv_cache_bytes_per_token(&meta),
             None
         );
+    }
+
+    /// Inkling-2-Mini stores 24 blocks but allocates 48 cache slots (core
+    /// blocks 6..18 run three times), each 8 q8_0 heads of 128: 2176 B per
+    /// slot. The 52,224 B/token the planner got from 24 blocks against the
+    /// runtime's 104,448 B per cell is the whole of the gap that ran 4 lanes x
+    /// 128K out of memory.
+    #[test]
+    fn prices_every_cache_slot_of_a_looped_model() {
+        let meta = GgufCompactMeta {
+            architecture: "inkling2_loop".to_string(),
+            head_count: 24,
+            layer_count: 24,
+            kv_head_counts: vec![8; 24],
+            key_length: 128,
+            value_length: 128,
+            loop_count: 3,
+            loop_start: 6,
+            loop_end: 18,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            GgufKvCacheQuant::Q8_0.kv_cache_bytes_per_token(&meta),
+            Some(104_448)
+        );
+        assert_eq!(
+            GgufKvCacheQuant::f16().kv_cache_bytes_per_token(&meta),
+            Some(196_608)
+        );
+    }
+
+    #[test]
+    fn a_looped_model_with_one_head_count_is_priced_per_visit() {
+        let meta = GgufCompactMeta {
+            kv_head_count: 8,
+            layer_count: 6,
+            key_length: 128,
+            value_length: 128,
+            loop_count: 3,
+            loop_start: 2,
+            loop_end: 4,
+            ..Default::default()
+        };
+
+        assert_eq!(meta.kv_cache_bytes_per_token_f16(), Some(40_960));
+    }
+
+    /// Each visit is priced by the head count of the block it runs: the core
+    /// blocks' counts count once per pass, the others once.
+    #[test]
+    fn each_visit_is_priced_by_its_own_block() {
+        let meta = GgufCompactMeta {
+            kv_head_counts: vec![8, 8, 4, 4, 8, 8],
+            layer_count: 6,
+            key_length: 128,
+            value_length: 128,
+            loop_count: 3,
+            loop_start: 2,
+            loop_end: 4,
+            ..Default::default()
+        };
+
+        // visits 8,8,4,4,8,8 then 4,4 twice more: 56 heads of 512 B.
+        assert_eq!(meta.kv_cache_bytes_per_token_f16(), Some(28_672));
     }
 
     /// A conventional dense model (Llama/Qwen-shaped, head_dim 128) supports

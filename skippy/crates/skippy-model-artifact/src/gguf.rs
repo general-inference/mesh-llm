@@ -3,12 +3,14 @@ use std::path::Path;
 
 mod compact_meta;
 mod kv_cache;
+mod layer_loop;
 mod split_bundle;
 
 pub use compact_meta::{
     scan_gguf_compact_meta, scan_gguf_dflash_context_window, scan_gguf_dflash_target_layers,
 };
 pub use kv_cache::{GgufKvCacheQuant, GgufKvCacheType};
+pub use layer_loop::GgufLayerLoop;
 pub use split_bundle::scan_gguf_bundle_total_parameters;
 
 /// Whether a direct GGUF advertises native multi-token prediction heads.
@@ -322,6 +324,13 @@ pub struct GgufCompactMeta {
     pub kv_head_count: u32,
     pub kv_head_counts: Vec<u32>,
     pub layer_count: u32,
+    /// Loop reuse (`<arch>.loop.*`): the stored blocks `[loop_start, loop_end)`
+    /// run `loop_count` times, each visit with its own cache slot. Zero when
+    /// the header declares none. Per-layer memory counts the visits
+    /// (`executed_layer_visits`), never `layer_count` alone.
+    pub loop_count: u32,
+    pub loop_start: u32,
+    pub loop_end: u32,
     pub feed_forward_length: u32,
     pub key_length: u32,
     pub value_length: u32,
@@ -363,11 +372,12 @@ impl GgufCompactMeta {
         self.basename.as_deref().or(self.name.as_deref())
     }
 
-    /// Number of decoder layers executed by the primary model graph.
+    /// Stored trunk layers: `block_count` without appended NextN/MTP draft
+    /// blocks, which llama.cpp's `n_layer()` excludes too.
     ///
-    /// GGUF `block_count` includes appended NextN/MTP draft blocks, while
-    /// llama.cpp's `n_layer()` excludes them. Stage ranges must use the same
-    /// executable trunk count as llama.cpp.
+    /// Weights, stage ranges and draft targets are indexed by these. A looped
+    /// model executes more layers than it stores; per-layer memory counts
+    /// those visits instead (`executed_layer_visits`).
     pub fn executable_layer_count(&self) -> Option<u32> {
         let layer_count = self.layer_count.checked_sub(self.nextn_predict_layers)?;
         (layer_count > 0).then_some(layer_count)
@@ -395,8 +405,8 @@ impl GgufCompactMeta {
     /// a complete all-recurrent layer mask, and no residual attention widths
     /// or MLA rank before topology planning may price KV bytes as zero.
     pub fn has_only_recurrent_layers_without_kv_cache(&self) -> bool {
-        let layer_count = self.layer_count as usize;
-        if layer_count == 0
+        let visits = self.executed_layer_visits().len();
+        if self.layer_count == 0
             || self.ssm_inner_size == 0
             || (self.ssm_state_size == 0 && self.ssm_conv_kernel <= 1)
             || self.head_count != 0
@@ -411,9 +421,9 @@ impl GgufCompactMeta {
 
         let recurrent_layers = self.recurrent_layer_mask();
         let recurrent_bytes = self.recurrent_bytes_per_configured_lane_by_layer();
-        recurrent_layers.len() == layer_count
+        recurrent_layers.len() == visits
             && recurrent_layers.into_iter().all(|recurrent| recurrent)
-            && recurrent_bytes.len() == layer_count
+            && recurrent_bytes.len() == visits
             && recurrent_bytes.into_iter().all(|bytes| bytes > 0)
     }
 
@@ -465,7 +475,21 @@ impl GgufCompactMeta {
             .collect()
     }
 
+    /// Recurrent layers by cache slot: a looped model keeps its own state at
+    /// every visit of its core layers, so the per-stored-block mask is
+    /// expanded through the visits.
     fn recurrent_layer_mask(&self) -> Vec<bool> {
+        let by_layer = self.recurrent_layer_mask_by_layer();
+        if self.layer_loop().is_none() {
+            return by_layer;
+        }
+        self.executed_layer_visits()
+            .into_iter()
+            .map(|layer| by_layer[layer as usize])
+            .collect()
+    }
+
+    fn recurrent_layer_mask_by_layer(&self) -> Vec<bool> {
         let layer_count = self.layer_count as usize;
         if self.recurrent_layers.len() == layer_count {
             return self.recurrent_layers.clone();
@@ -1458,6 +1482,35 @@ mod tests {
         assert_eq!(meta.k_cache_bytes_per_token_f16(), Some(247_808));
         assert_eq!(meta.v_cache_bytes_per_token_f16(), Some(247_808));
         assert_eq!(meta.kv_cache_bytes_per_token_f16(), Some(495_616));
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// The loop range is read from the declared architecture's namespace only.
+    #[test]
+    fn scan_gguf_compact_meta_reads_the_loop_range() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"GGUF");
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&0i64.to_le_bytes());
+        bytes.extend_from_slice(&7i64.to_le_bytes());
+        push_gguf_string(&mut bytes, "general.architecture");
+        bytes.extend_from_slice(&(GgufType::String as u32).to_le_bytes());
+        push_gguf_string(&mut bytes, "inkling2_loop");
+        push_u32_kv(&mut bytes, "inkling2_loop.block_count", 24);
+        push_u32_kv(&mut bytes, "inkling2_loop.loop.count", 3);
+        push_u32_kv(&mut bytes, "inkling2_loop.loop.start", 6);
+        push_u32_kv(&mut bytes, "inkling2_loop.loop.end", 18);
+        push_u32_kv(&mut bytes, "inkling2_loop.attn_res.block_size", 6);
+        push_u32_kv(&mut bytes, "other.loop.count", 5);
+
+        let path = write_bytes("skippy-model-artifact-gguf-loop", &bytes);
+        let meta = scan_gguf_compact_meta(&path).expect("should parse GGUF");
+        assert_eq!(meta.layer_count, 24);
+        assert_eq!(
+            meta.layer_loop().map(|loops| loops.physical_layer(30)),
+            Some(12)
+        );
+        assert_eq!(meta.executed_layer_visits().len(), 48);
         let _ = std::fs::remove_file(path);
     }
 

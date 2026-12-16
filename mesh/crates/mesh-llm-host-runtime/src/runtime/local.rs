@@ -1177,13 +1177,19 @@ pub(super) async fn start_local_openai_model(
             "the default DFlash draft does not fit beside the minimum context; serving without speculation"
         );
     }
-    anyhow::ensure!(
-        !plan
-            .breakdown
-            .as_ref()
-            .is_some_and(|breakdown| breakdown.measured_fit == Some(false)),
-        "measured native buffers leave no capacity for the minimum context under the current model configuration"
-    );
+    if let Some(breakdown) = plan
+        .breakdown
+        .as_ref()
+        .filter(|breakdown| breakdown.measured_fit == Some(false))
+    {
+        anyhow::bail!(
+            "measured native buffers leave no capacity for the minimum context under the current model configuration: {} lane(s) at {} context need {} of KV against a {} budget after the measured compute charge; lower the lanes or the context",
+            breakdown.slots,
+            breakdown.context_length,
+            format_gb(breakdown.planned_kv_bytes),
+            format_gb(breakdown.kv_budget_bytes)
+        );
+    }
 
     if let Some(package) = package {
         start_local_package_v2_model(

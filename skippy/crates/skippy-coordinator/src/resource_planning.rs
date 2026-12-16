@@ -82,8 +82,9 @@ pub struct RuntimeResourcePlan {
 
 impl RuntimeResourcePlan {
     /// Whether the weights, projector and any speculative draft fit the device
-    /// and the planned KV pool fits the budget left beside them. A plan at the
-    /// minimum context that still overruns its budget does not fit.
+    /// and the planned KV pool fits the budget left beside them, and no
+    /// measurement proved the plan cannot fit. A plan at the minimum context
+    /// that still overruns its budget does not fit.
     pub fn fits(&self) -> bool {
         self.breakdown.is_none_or(|breakdown| {
             let resident = breakdown
@@ -140,8 +141,10 @@ pub struct RuntimeResourcePlanBreakdown {
     /// Compute charge held outside `kv_budget_bytes` by the selected planner.
     pub compute_charge_bytes: u64,
     pub planning_source: RuntimeResourcePlanSource,
-    /// `Some(false)` means a valid measured footprint proved that even the
-    /// minimum context cannot fit. Static and explicit plans use `None`.
+    /// `Some(false)` means a valid measured footprint proved the plan cannot
+    /// fit beside the weights: an auto plan lacks room for the minimum
+    /// context, an explicit override for the lanes and context it asks for.
+    /// Plans without a measurement use `None`.
     pub measured_fit: Option<bool>,
     pub slots: usize,
     pub context_length: u32,
@@ -286,7 +289,11 @@ pub fn plan_runtime_resources_with_draft(
             estimated_kv_bytes_per_token,
             estimated_compute_charge,
             RuntimeResourcePlanSource::ExplicitOverride,
-            None,
+            // The operator's lanes and context are kept as asked, but a
+            // measurement of the same model on this node still gets to say
+            // they cannot fit: measured KV per cell and lane-scaled compute
+            // charge at the requested shape, against the measured budget.
+            measured_override_fit(&input, context_length, slots, draft_kv_bytes_per_token),
         )
     } else if let Some(measured) = measured_context_plan(&input, slots, draft_kv_bytes_per_token) {
         (
@@ -568,6 +575,26 @@ fn measured_context_plan(
         compute_charge_bytes: compute_charge.min(u128::from(u64::MAX)) as u64,
         fits,
     })
+}
+
+/// Whether an explicit override fits a prior measurement of the same model on
+/// this node: its KV at the requested context and lanes, priced per cell from
+/// the measurement, against the budget the measured planner would give those
+/// lanes. `None` without a usable measurement, which leaves the operator's
+/// choice unopposed; the static estimate is not enforced on an override
+/// because it over-counts sliding-window layers whose cache is window-sized.
+fn measured_override_fit(
+    input: &RuntimeResourcePlanInput<'_>,
+    context_length: u32,
+    slots: usize,
+    draft_kv_bytes_per_token: u64,
+) -> Option<bool> {
+    let measured = measured_context_plan(input, slots, draft_kv_bytes_per_token)?;
+    let kv_bytes = measured
+        .kv_bytes_per_token
+        .saturating_mul(u64::from(context_length))
+        .saturating_mul(slots.max(1) as u64);
+    Some(kv_bytes <= measured.kv_budget_bytes)
 }
 
 #[cfg(test)]

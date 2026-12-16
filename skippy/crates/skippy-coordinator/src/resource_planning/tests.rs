@@ -738,6 +738,92 @@ fn budget_driven_compute_charge_scales_with_lane_count() {
     assert_eq!(at4, 65_536);
 }
 
+const GIB: u64 = 1024 * 1024 * 1024;
+
+/// `inkling2_loop`: 24 stored blocks of 8 KV heads, core blocks 6..18 run
+/// three times, so llama.cpp allocates 48 cache slots.
+fn inkling_2_mini_metadata() -> GgufCompactMeta {
+    GgufCompactMeta {
+        architecture: "inkling2_loop".to_string(),
+        context_length: 1_048_576,
+        head_count: 24,
+        layer_count: 24,
+        kv_head_counts: vec![8; 24],
+        key_length: 128,
+        value_length: 128,
+        loop_count: 3,
+        loop_start: 6,
+        loop_end: 18,
+        ..Default::default()
+    }
+}
+
+fn inkling_plan(
+    lanes: usize,
+    measured_buffers: Option<MeasuredBufferFootprint>,
+) -> RuntimeResourcePlan {
+    let metadata = inkling_2_mini_metadata();
+    plan_runtime_resources(RuntimeResourcePlanInput {
+        ctx_size_override: Some(131_072),
+        parallel_override: Some(lanes),
+        model_bytes: 16_610_544_608,
+        projector_bytes: 0,
+        vram_bytes: 115_448_725_504,
+        metadata: Some(&metadata),
+        kv_cache_quant: GgufKvCacheQuant::Q8_0,
+        local_layer_fraction: None,
+        planning_profile: RuntimeResourcePlanningProfile::DedicatedLocal,
+        measured_buffers,
+    })
+}
+
+/// The plan's KV must equal what the runtime allocates. For 4 lanes x 131072
+/// the native log reported 8704 MiB + 43520 MiB of q8_0 KV; the plan priced
+/// half of it by counting the 24 stored blocks instead of the 48 cache slots.
+#[test]
+fn inkling_2_mini_plan_matches_the_native_kv_buffers() {
+    let breakdown = inkling_plan(4, None).breakdown.unwrap();
+    assert_eq!(breakdown.kv_bytes_per_token, 104_448);
+    assert_eq!(breakdown.planned_kv_bytes, 52_224 * 1024 * 1024);
+    // Without a measurement the static estimate is the plan's own and an
+    // override is not refused on it.
+    assert_eq!(breakdown.measured_fit, None);
+}
+
+/// A one-lane open of the same model measures its buffers. An override asking
+/// for lanes the measurement cannot afford is reported as not fitting — with
+/// the operator's lanes and context intact — so the caller fails before any
+/// allocation instead of dying in the native command buffer.
+#[test]
+fn an_override_is_checked_against_a_measured_footprint() {
+    let one_lane = MeasuredBufferFootprint {
+        // 131072 cells of the same KV, and a compute buffer that grows with lanes.
+        kv_bytes: 13_056 * 1024 * 1024,
+        compute_bytes: 13 * GIB,
+        context_length: 131_072,
+        lane_count: 1,
+    };
+    let four = inkling_plan(4, Some(one_lane));
+    assert_eq!(four.slots, 4);
+    assert_eq!(four.context_length, 131_072);
+    let breakdown = four.breakdown.unwrap();
+    assert_eq!(
+        breakdown.planning_source,
+        RuntimeResourcePlanSource::ExplicitOverride
+    );
+    assert_eq!(breakdown.measured_fit, Some(false));
+    assert!(!four.fits());
+
+    assert_eq!(
+        inkling_plan(2, Some(one_lane))
+            .breakdown
+            .unwrap()
+            .measured_fit,
+        Some(true)
+    );
+    assert_eq!(inkling_plan(4, None).breakdown.unwrap().measured_fit, None);
+}
+
 fn projector_input(vram_bytes: u64, projector_bytes: u64) -> RuntimeResourcePlanInput<'static> {
     RuntimeResourcePlanInput {
         ctx_size_override: None,

@@ -136,6 +136,9 @@ fn options_from_embedded_options(embedded: EmbeddedRuntimeOptions) -> RuntimeOpt
         require_signed_gossip: embedded.mesh_requirements.require_signed_gossip,
         release_signer_key: embedded.mesh_requirements.release_signer_keys,
         config: embedded.config_path,
+        // DEBUG ONLY (local diagnosis branch, not for merge): Skippy telemetry for an embedded node.
+        skippy_metrics_otlp_grpc: std::env::var("MESH_LLM_SKIPPY_METRICS_OTLP_GRPC").ok(),
+        debug: std::env::var_os("MESH_LLM_SKIPPY_DEBUG").is_some(),
         ..RuntimeOptions::default()
     }
 }

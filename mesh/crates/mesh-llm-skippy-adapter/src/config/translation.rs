@@ -466,6 +466,7 @@ impl ResolvedSkippyConfig {
                 prefill_admission: Default::default(),
                 retention: Default::default(),
                 persistence: None,
+                pending_record_wait: Default::default(),
             }),
             ResolvedStageKvCache::Explicit(template) => {
                 let mut cache = family_default.unwrap_or(StageKvCacheConfig {
@@ -482,6 +483,7 @@ impl ResolvedSkippyConfig {
                     prefill_admission: Default::default(),
                     retention: Default::default(),
                     persistence: None,
+                    pending_record_wait: Default::default(),
                 });
                 cache.mode = template.mode.clone();
                 if let Some(value) = template.max_entries {

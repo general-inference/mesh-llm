@@ -584,6 +584,7 @@ mod tests {
             prefill_admission: Default::default(),
             retention: Default::default(),
             persistence: None,
+            pending_record_wait: Default::default(),
         }));
 
         let handle = SkippyModelHandle::load(options).expect("load kv-disabled local model");

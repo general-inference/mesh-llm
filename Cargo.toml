@@ -81,34 +81,34 @@ mesh-llm-skills = { path = "mesh/crates/mesh-llm-skills", version = "0.81.0" }
 # is built.
 # main has no request tiers (Mesh-LLM/skippy#113):
 # see mesh/docs/specs/request-tiers.md.
-hf_hub = { package = "skippy-hf-hub", git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a", default-features = false }
-skippy-analytics = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-api = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a", features = ["dynamic-native-runtime"] }
-skippy-cache = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-commands = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a", features = ["dynamic-native-runtime"] }
-skippy-config = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-coordinator = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-events = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-ffi = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a", default-features = false, features = ["dynamic-runtime"] }
-skippy-gpu-bench = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-guardrails = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-hardware-profile = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-inference-api = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-model = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-model-artifact = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-model-hf = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-model-ref = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-model-resolver = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-native-runtime = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-package-format = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-protocol = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-receipt-audit = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-receipts = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-runtime = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a", features = ["dynamic-native-runtime"] }
-skippy-runtime-install = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-serving = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a", features = ["dynamic-native-runtime"] }
-skippy-tokenizer = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
-skippy-topology = { git = "https://github.com/Mesh-LLM/skippy", rev = "8c03573d6482c145cba17462f73d9ebd3829754a" }
+hf_hub = { package = "skippy-hf-hub", git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b", default-features = false }
+skippy-analytics = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-api = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b", features = ["dynamic-native-runtime"] }
+skippy-cache = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-commands = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b", features = ["dynamic-native-runtime"] }
+skippy-config = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-coordinator = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-events = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-ffi = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b", default-features = false, features = ["dynamic-runtime"] }
+skippy-gpu-bench = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-guardrails = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-hardware-profile = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-inference-api = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-model = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-model-artifact = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-model-hf = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-model-ref = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-model-resolver = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-native-runtime = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-package-format = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-protocol = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-receipt-audit = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-receipts = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-runtime = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b", features = ["dynamic-native-runtime"] }
+skippy-runtime-install = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-serving = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b", features = ["dynamic-native-runtime"] }
+skippy-tokenizer = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
+skippy-topology = { git = "https://github.com/Mesh-LLM/skippy", rev = "4b6f198e17fdf29ad66709c03ee93b0fa9c5f04b" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
